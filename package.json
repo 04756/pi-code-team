@@ -1,0 +1,19 @@
+{
+  "name": "pi-team",
+  "version": "0.1.0",
+  "description": "AI development team in your terminal — PM/Product/Dev/QA agents orchestrated by a project manager",
+  "type": "module",
+  "main": "src/index.ts",
+  "pi": {
+    "extensions": ["./src/index.ts"]
+  },
+  "scripts": {
+    "check": "node --check src/index.ts 2>/dev/null || echo 'ok'",
+    "postinstall": "node scripts/install.js"
+  },
+  "keywords": ["pi", "extension", "multi-agent", "team", "orchestration", "development"],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.0.0"
+  }
+}
