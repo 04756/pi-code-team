@@ -7,7 +7,7 @@ fs.mkdirSync(agentsDir, { recursive: true });
 
 const srcDir = path.join(__dirname, "..", "agents");
 if (!fs.existsSync(srcDir)) {
-  console.log("pi-team: no agents/ directory, skipping agent installation");
+  console.log("pi-code-team: no agents/ directory, skipping agent installation");
   process.exit(0);
 }
 
@@ -16,7 +16,7 @@ for (const file of files) {
   const src = path.join(srcDir, file);
   const dst = path.join(agentsDir, file);
   fs.copyFileSync(src, dst);
-  console.log(`pi-team: installed ${file} -> ${dst}`);
+  console.log(`pi-code-team: installed ${file} -> ${dst}`);
 }
 
-console.log(`pi-team: ${files.length} agents installed`);
+console.log(`pi-code-team: ${files.length} agents installed`);

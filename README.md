@@ -1,4 +1,4 @@
-# pi-team
+# pi-code-team
 
 AI development team in your terminal. One prompt, four agents.
 
@@ -21,7 +21,7 @@ PM    → "系统完成，验收？" ← You
 ## Install
 
 ```bash
-pi install npm:pi-team
+pi install npm:pi-code-team
 ```
 
 This installs the extension AND copies agent definition files to `~/.pi/agents/`.
@@ -70,7 +70,7 @@ The PM agent will:
 
 ## Configuration
 
-`~/.pi-team/config.json` (or env vars):
+`~/.pi-code-team/config.json` (or env vars):
 
 | Key | Env var | Default | Description |
 |---|---|---|---|

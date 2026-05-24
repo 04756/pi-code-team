@@ -1,5 +1,5 @@
 /**
- * pi-team — AI development team in your terminal
+ * pi-code-team — AI development team in your terminal
  *
  * Main extension entry point. Registers:
  *   - team_delegate tool  — PM dispatches work to team members
@@ -52,7 +52,7 @@ export default function (pi: ExtensionAPI) {
       const lines = widget.render(ctx);
       if (lines.length === 0) return;
 
-      ctx.ui.setWidget("pi-team", lines);
+      ctx.ui.setWidget("pi-code-team", lines);
       ctx.ui.notify("Team status widget displayed.", "info");
     },
   });
@@ -64,7 +64,7 @@ export default function (pi: ExtensionAPI) {
         currentAbortController.abort();
         currentAbortController = null;
       }
-      ctx.ui.setWidget("pi-team", undefined);
+      ctx.ui.setWidget("pi-code-team", undefined);
       ctx.ui.notify("All team agents aborted.", "warning");
     },
   });

@@ -1,10 +1,10 @@
-# pi-team — Development Plan
+# pi-code-team — Development Plan
 
 ## Overview
 
-`pi-team` is a Pi extension that brings an AI-powered development team into your terminal. One prompt, four agents: PM, Product, Dev, QA. The PM agent orchestrates the team, asks you for milestones confirmations, and delivers working software.
+`pi-code-team` is a Pi extension that brings an AI-powered development team into your terminal. One prompt, four agents: PM, Product, Dev, QA. The PM agent orchestrates the team, asks you for milestones confirmations, and delivers working software.
 
-**Zero extra installs.** Web search, agent spawning, everything is bundled. Just `pi install npm:pi-team` and you have a team.
+**Zero extra installs.** Web search, agent spawning, everything is bundled. Just `pi install npm:pi-code-team` and you have a team.
 
 ---
 
@@ -49,7 +49,7 @@ User: "我要一个医疗系统"
 
 ### PM is the Orchestrator
 
-Unlike existing packages (`taskplane`, `@gotgenes/pi-subagents`) where orchestration is **declarative** (YAML config or fixed chain/parallel), `pi-team`'s orchestration is **LLM-driven**. The PM agent:
+Unlike existing packages (`taskplane`, `@gotgenes/pi-subagents`) where orchestration is **declarative** (YAML config or fixed chain/parallel), `pi-code-team`'s orchestration is **LLM-driven**. The PM agent:
 
 1. Decides which agent to call next based on current project state
 2. Decides what context to pass (summarizes previous output, extracts key decisions)
@@ -69,13 +69,13 @@ Unlike existing packages (`taskplane`, `@gotgenes/pi-subagents`) where orchestra
 ## File Structure
 
 ```
-pi-team/
+pi-code-team/
 ├── package.json
 ├── README.md
 ├── tsconfig.json
 ├── src/
 │   ├── index.ts              # extension entry point
-│   ├── config.ts             # config loading (env + ~/.pi-team/config.json)
+│   ├── config.ts             # config loading (env + ~/.pi-code-team/config.json)
 │   ├── tools/
 │   │   ├── delegate-team.ts  # delegate_to_team tool (PM tool)
 │   │   ├── ask-user.ts       # ask_user tool (PM tool)
@@ -97,8 +97,8 @@ pi-team/
 │   ├── team-product.md
 │   ├── team-dev.md
 │   └── team-qa.md
-└── skills/                    # optional: pi-team skill for project setup
-    └── pi-team.md
+└── skills/                    # optional: pi-code-team skill for project setup
+    └── pi-code-team.md
 ```
 
 ---
@@ -177,7 +177,7 @@ Borrow from `@gotgenes/pi-subagents`'s `AgentWidget`:
 └──────────────────────────────────┘
 ```
 
-Displayed via `ctx.ui.setWidget("pi-team", lines)`.
+Displayed via `ctx.ui.setWidget("pi-code-team", lines)`.
 
 ### Step 6: `ask_user` Tool
 
@@ -266,7 +266,7 @@ PM decides:
 ### Step 9: Integration & Polish
 
 - `pi.install` npm lifecycle hook: copy agent `.md` files to `~/.pi/agents/`
-- Config: `~/.pi-team/config.json` (default model per role, max concurrency)
+- Config: `~/.pi-code-team/config.json` (default model per role, max concurrency)
 - `/team-status` command: show current progress
 - `/team-abort` command: stop all running agents
 - Integration with `pi-ds-thinking-compact` (thinking compression works on sub-agents too)
@@ -435,7 +435,7 @@ export function createAgentTool({ manager, widget, ... }: AgentToolDeps) {
 **Pattern: Widget** (`agent-widget.ts`):
 
 ```typescript
-// Displayed via ctx.ui.setWidget("pi-team", lines)
+// Displayed via ctx.ui.setWidget("pi-code-team", lines)
 // Each line: [icon] [agent-name] [status] [output-preview]
 // Icons: ⏳ running, ✓ done, ✗ error, ○ queued
 // Auto-refreshes via manager observer callbacks
@@ -463,7 +463,7 @@ const ENGINE_BRIDGE_TOOLS = [
   "request_segment_expansion",
 ];
 
-// For pi-team, we DON'T need this complexity.
+// For pi-code-team, we DON'T need this complexity.
 // PM reads sub-agent output directly from spawn result.
 // QA→PM→Dev communication is: PM reads QA output, decides to re-spawn Dev.
 ```
@@ -484,7 +484,7 @@ const ENGINE_BRIDGE_TOOLS = [
 ```typescript
 // Load from ~/.pi-dictate/config.json
 // Override with PI_DICTATE_* env vars
-// Same pattern for pi-team: ~/.pi-team/config.json + PI_TEAM_* env vars
+// Same pattern for pi-code-team: ~/.pi-code-team/config.json + PI_TEAM_* env vars
 function loadConfig(): Config {
   const fileConfig = readConfigFile(CONFIG_PATH);
   return {
@@ -520,7 +520,7 @@ function loadConfig(): Config {
 }
 ```
 
-For pi-team, the install hook copies agent `.md` files to `~/.pi/agents/`:
+For pi-code-team, the install hook copies agent `.md` files to `~/.pi/agents/`:
 
 ```javascript
 // scripts/install.js
@@ -537,9 +537,9 @@ for (const file of fs.readdirSync(src)) {
 }
 ```
 
-## What Makes pi-team Different
+## What Makes pi-code-team Different
 
-| Feature | taskplane | @gotgenes/pi-subagents | pi-team |
+| Feature | taskplane | @gotgenes/pi-subagents | pi-code-team |
 |---|---|---|---|
 | Orchestration | Declarative (YAML) | LLM calls subagent tool | **LLM PM agent decides** |
 | User interaction | None during batch | None | **ask_user at milestones** |
