@@ -19,23 +19,17 @@ export interface AgentRecord {
   completedAt?: number;
 }
 
-export interface AgentManagerObserver {
-  onQueued(record: AgentRecord): void;
-  onStarted(record: AgentRecord): void;
-  onCompleted(record: AgentRecord): void;
-}
+export type AgentCompleteCallback = (record: AgentRecord) => void;
 
 export class AgentManager {
   private records = new Map<string, AgentRecord>();
   private queue: string[] = [];
   private running = 0;
   private maxConcurrent: number;
-  private observer?: AgentManagerObserver;
   private counter = 0;
 
-  constructor(maxConcurrent: number, observer?: AgentManagerObserver) {
+  constructor(maxConcurrent: number) {
     this.maxConcurrent = maxConcurrent;
-    this.observer = observer;
   }
 
   setMaxConcurrent(n: number): void {
@@ -51,49 +45,51 @@ export class AgentManager {
     return Array.from(this.records.values());
   }
 
-  async spawn(config: AgentRunConfig): Promise<AgentRecord> {
+  /**
+   * Spawn a background agent. Returns immediately with record.
+   * onComplete is called when agent finishes.
+   */
+  spawn(config: AgentRunConfig, onComplete?: AgentCompleteCallback): AgentRecord | null {
     const id = `agent-${++this.counter}`;
     const record: AgentRecord = {
       id,
       name: config.agentName,
-      task: config.task,
-      status: "queued",
+      task: config.task.slice(0, 80),
+      status: "running",
+      startedAt: Date.now(),
     };
     this.records.set(id, record);
 
     if (this.running >= this.maxConcurrent) {
+      record.status = "queued";
+      (record as any).__config = config;
+      (record as any).__onComplete = onComplete;
       this.queue.push(id);
-      this.observer?.onQueued(record);
     } else {
-      await this.startAgent(id, config);
+      this.running++;
+      this.startAgent(record, config, onComplete);
     }
 
     return record;
   }
 
-  private async startAgent(id: string, config: AgentRunConfig): Promise<void> {
-    const record = this.records.get(id);
-    if (!record) return;
-
-    record.status = "running";
-    record.startedAt = Date.now();
-    this.running++;
-    this.observer?.onStarted(record);
-
-    try {
-      const result = await runAgent(config);
-      record.result = result;
-      record.status = result.exitCode === 0 && result.stopReason !== "error"
-        && result.stopReason !== "aborted" ? "completed" : "error";
-      record.completedAt = Date.now();
-    } catch {
-      record.status = "error";
-      record.completedAt = Date.now();
-    }
-
-    this.running--;
-    this.observer?.onCompleted(record);
-    this.drain();
+  private startAgent(record: AgentRecord, config: AgentRunConfig, onComplete?: AgentCompleteCallback): void {
+    // Fire and forget — don't block the caller
+    runAgent(config)
+      .then((result) => {
+        record.result = result;
+        record.status = result.exitCode === 0 && result.stopReason !== "error"
+          && result.stopReason !== "aborted" ? "completed" : "error";
+      })
+      .catch(() => {
+        record.status = "error";
+      })
+      .finally(() => {
+        record.completedAt = Date.now();
+        this.running--;
+        onComplete?.(record);
+        this.drain();
+      });
   }
 
   private drain(): void {
@@ -102,53 +98,18 @@ export class AgentManager {
       const record = this.records.get(nextId);
       if (!record) continue;
 
-      // Build config from stored data — caller must have stored it
-      // For pi-team, we store config alongside the record
       const config = (record as any).__config as AgentRunConfig | undefined;
+      const onComplete = (record as any).__onComplete as AgentCompleteCallback | undefined;
       if (config) {
-        this.startAgent(nextId, config);
+        record.status = "running";
+        record.startedAt = Date.now();
+        this.running++;
+        this.startAgent(record, config, onComplete);
       }
     }
   }
 
-  /** Spawn and wait for completion (foreground).
-   *  Used when PM wants to block until agent finishes. */
-  async spawnAndWait(config: AgentRunConfig): Promise<AgentRecord> {
-    const id = `agent-${++this.counter}`;
-    const record: AgentRecord = {
-      id,
-      name: config.agentName,
-      task: config.task,
-      status: "running",
-      startedAt: Date.now(),
-    };
-    this.records.set(id, record);
-
-    // Store config for potential future access
-    (record as any).__config = config;
-
-    this.running++;
-    this.observer?.onStarted(record);
-
-    try {
-      const result = await runAgent(config);
-      record.result = result;
-      record.status = result.exitCode === 0 && result.stopReason !== "error"
-        && result.stopReason !== "aborted" ? "completed" : "error";
-    } catch {
-      record.status = "error";
-    }
-
-    record.completedAt = Date.now();
-    this.running--;
-    this.observer?.onCompleted(record);
-
-    return record;
-  }
-
   abortAll(): void {
-    // The abort signal pattern is handled at the runAgent level.
-    // Here we just mark queued agents as aborted.
     for (const id of this.queue) {
       const record = this.records.get(id);
       if (record) record.status = "aborted";

@@ -1,16 +1,19 @@
 /**
- * team_delegate tool — PM's primary tool for dispatching work to team members.
+ * team_delegate tool — PM's tool for dispatching background work.
  *
- * The PM agent calls this to spawn team-product, team-dev, or team-qa subprocesses.
- * Runs in foreground mode (PM blocks until agent completes).
+ * Spawns sub-agents in BACKGROUND. Returns immediately with agent ID.
+ * When agent completes, result is delivered to PM via sendUserMessage.
+ *
+ * If PM wants to check status, use team_wait(agent_id).
  */
 
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
 import type { TeamConfig } from "../config";
 import { findAgentFile, parseAgentFile, buildAgentTask } from "../agents/context";
-import { type AgentRunConfig, runAgent } from "../agents/runner";
+import type { AgentManager } from "../agents/manager";
+import type { AgentRunConfig } from "../agents/runner";
 
 const VALID_AGENTS = ["team-product", "team-dev", "team-qa"];
 
@@ -20,15 +23,34 @@ function getModelForAgent(agentName: string, config: TeamConfig, agentModel?: st
   return config.default_model!;
 }
 
-export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abortSignal: () => AbortSignal | undefined) {
+export interface AgentResultDetails {
+  id: string;
+  agentName: string;
+  output: string;
+  isError: boolean;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cost: number;
+  stopReason?: string;
+}
+
+export function registerDelegateTool(
+  pi: ExtensionAPI,
+  config: TeamConfig,
+  getManager: () => AgentManager,
+  abortSignal: () => AbortSignal | undefined,
+) {
+  // ---- team_delegate ----
   pi.registerTool({
     name: "team_delegate",
     label: "Delegate to Team",
     description: [
-      "Delegate a task to a team member agent. This spawns a separate AI agent process.",
+      "Spawn a team agent in the BACKGROUND. Returns immediately with agent ID.",
+      "The agent runs asynchronously. When complete, its result will be delivered to you automatically.",
+      "You can check status with team_wait(agent_id) if needed.",
       `Valid agents: ${VALID_AGENTS.join(", ")}.`,
-      "Use this for all code work, research, and testing. You have no direct code execution tools.",
-      "The agent will run to completion and return its output. You should analyze the result.",
+      "Use this for all research, development, and testing work.",
     ].join(" "),
     parameters: Type.Object({
       agent: Type.String({ description: `Agent name: ${VALID_AGENTS.join(", ")}` }),
@@ -46,7 +68,6 @@ export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abort
         };
       }
 
-      // Find agent definition
       const agentFile = findAgentFile(agentName);
       if (!agentFile) {
         return {
@@ -63,7 +84,7 @@ export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abort
         };
       }
 
-      const task = buildAgentTask({
+      const taskText = buildAgentTask({
         task: String(params.task),
         context: params.context ? String(params.context) : undefined,
         expectOutput: params.expectOutput ? String(params.expectOutput) : undefined,
@@ -72,9 +93,9 @@ export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abort
       const model = getModelForAgent(agentName, config, agentDef.model);
 
       const runConfig: AgentRunConfig = {
-        agentName: agentName,
+        agentName,
         agentSystemPrompt: agentDef.systemPrompt,
-        task,
+        task: taskText,
         model,
         tools: agentDef.tools,
         cwd: ctx.cwd,
@@ -82,25 +103,61 @@ export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abort
         signal: abortSignal(),
       };
 
-      if (onUpdate) {
-        onUpdate({ content: [{ type: "text", text: `Starting ${agentName}...` }] });
+      const manager = getManager();
+
+      // Configure observer to deliver result when agent completes
+      const onComplete = (record: typeof manager extends AgentManager ? ReturnType<AgentManager["getRecord"]> : never) => {
+        if (!record?.result) return;
+
+        const details: AgentResultDetails = {
+          id: record.id,
+          agentName: record.name,
+          output: record.result.output,
+          isError: record.status === "error",
+          turns: record.result.turns,
+          inputTokens: record.result.inputTokens,
+          outputTokens: record.result.outputTokens,
+          cost: record.result.cost,
+          stopReason: record.result.stopReason,
+        };
+
+        // Emit as tool result — index.ts watches tool_result_end for team_delegate_end
+        // and delivers result to PM via sendUserMessage
+        (pi as any).events?.emit?.("tool_result_end", {
+          toolCall: { name: "team_delegate_end", arguments: {} },
+          result: {
+            content: [{ type: "text", text: details.output }],
+            details,
+          },
+        });
+      };
+
+      // Spawn in background — returns immediately
+      const record = manager.spawn(runConfig, onComplete);
+      if (!record) {
+        return {
+          content: [{ type: "text", text: `Failed to start ${agentName}` }],
+          isError: true,
+        };
       }
 
-      const result = await runAgent(runConfig);
-
-      const summary = [
-        `Agent: **${agentName}**`,
-        `Status: ${result.exitCode === 0 ? "completed" : `failed (exit ${result.exitCode})`}`,
-        result.stopReason ? `Stop reason: ${result.stopReason}` : "",
-        `Turns: ${result.turns} | Input: ${result.inputTokens} tokens | Output: ${result.outputTokens} tokens | Cost: $${result.cost.toFixed(4)}`,
-        result.errorMessage ? `\nError: ${result.errorMessage}` : "",
-        "",
-        result.output || "(no output)",
-      ].filter(Boolean).join("\n");
+      if (onUpdate) {
+        onUpdate({
+          content: [{ type: "text", text: `${agentName} started (id: ${record.id})` }],
+        });
+      }
 
       return {
-        content: [{ type: "text", text: summary }],
-        isError: result.exitCode !== 0,
+        content: [{
+          type: "text",
+          text: [
+            `**${agentName}** dispatched (id: \`${record.id}\`). Running in background...`,
+            "",
+            `Task: ${String(params.task).slice(0, 100)}${String(params.task).length > 100 ? "..." : ""}`,
+            "",
+            "Result will arrive automatically when complete. No need to wait.",
+          ].join("\n"),
+        }],
       };
     },
 
@@ -117,15 +174,52 @@ export function registerDelegateTool(pi: ExtensionAPI, config: TeamConfig, abort
 
     renderResult(result, { expanded }, theme) {
       const text = result.content[0]?.type === "text" ? result.content[0].text : "(no output)";
-      if (expanded) {
-        return new Text(text, 0, 0);
+      if (expanded) return new Text(text, 0, 0);
+      const preview = text.split("\n").slice(0, 3).join("\n");
+      return new Text(preview, 0, 0);
+    },
+  });
+
+  // ---- team_wait ----
+  pi.registerTool({
+    name: "team_wait",
+    label: "Wait for Agent",
+    description: [
+      "Check the status of a background agent.",
+      "Returns the agent's current status and result if completed.",
+      "You can also just wait — results arrive automatically.",
+    ].join(" "),
+    parameters: Type.Object({
+      agent_id: Type.String({ description: "Agent ID returned by team_delegate" }),
+    }),
+
+    async execute(_toolCallId, params) {
+      const manager = getManager();
+      const record = manager.getRecord(String(params.agent_id));
+
+      if (!record) {
+        return {
+          content: [{ type: "text", text: `Agent not found: ${params.agent_id}` }],
+          isError: true,
+        };
       }
-      const preview = text.split("\n").slice(0, 5).join("\n");
-      const hasMore = text.split("\n").length > 5;
-      return new Text(
-        preview + (hasMore ? `\n${theme.fg("muted", "(Ctrl+O to expand)")}` : ""),
-        0, 0,
-      );
+
+      if (record.status === "running" || record.status === "queued") {
+        return {
+          content: [{ type: "text", text: `**${record.name}** is still ${record.status}...` }],
+        };
+      }
+
+      if (record.status === "completed" && record.result) {
+        return {
+          content: [{ type: "text", text: record.result.output || "(no output)" }],
+        };
+      }
+
+      return {
+        content: [{ type: "text", text: `**${record.name}** ${record.status}${record.result?.errorMessage ? `: ${record.result.errorMessage}` : ""}` }],
+        isError: record.status === "error",
+      };
     },
   });
 }
